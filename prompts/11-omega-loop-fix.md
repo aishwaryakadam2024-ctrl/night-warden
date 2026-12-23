@@ -1,0 +1,10 @@
+Finish the Omega engine from prompts/10-omega-workflow.md. The previous Tirion run stopped before it was done. Most of it works: src/workflow/fix-issue.js and test/fix-issue.test.js pass (21 tests), and "nightShift with the real Omega engine" (stopped after gatekeeper-open, resumed, one PR, one Tirion run, merged) passes.
+
+Three tests in test/night.test.js, describe "nightShift with the omega engine", are broken:
+1. "runs every issue through the engine, an unfinished one first, and never calls the classic Fixer or Gatekeeper" never ends: the night loop in src/index.js spins without sleeping and writes log lines until /tmp (a 1.5 GB tmpfs) is full. Find why the omega path of the loop does not reach the merge limit or sleep with the fake engine, and fix the real cause in src/index.js (or in the test's fakeEngine if the fake does not behave like the real engine).
+2. "waits after a rate limit and a lost connection, and sleeps on an empty queue" fails an assertion.
+3. "names an unfinished issue that has no Omega checkpoint" failed only because the disk was full; check it passes once 1 is fixed.
+
+Also add a safety guard to the night loop for both engines: if an iteration makes no progress (no issue finished, no sleep), the loop must sleep at least one minute before trying again, so it can never spin and flood the log. Add a test for that guard.
+
+Rules: change only what is needed; keep every other test green. Every test must finish in a few seconds (use the virtual clock and fakes, never real sleeps, network, Tirion or model calls). Run each test file with a timeout while you work, for example: timeout 60 node --test test/night.test.js. At the end run npm test and npm run coverage and report the totals and the coverage of src/index.js and src/workflow/fix-issue.js. Then update README.md for the Omega engine (what the agents do, the mermaid architecture with the fix-issue workflow nodes and the state/omega-runs.json checkpoint store, the pull-the-plug section, NIGHT_ENGINE=omega|classic) if it does not describe it yet. Do not commit.

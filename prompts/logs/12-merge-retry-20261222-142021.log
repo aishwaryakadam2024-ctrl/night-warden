@@ -1,0 +1,38 @@
+tirion: session sess_c376955aedb725e0
+tool: read_slice · src/agents/gatekeeper.js
+tool: grep · REVIEW_TIMEOUT_MS
+tool: grep · Gatekeeper
+tool: glob · test/**/*gatekeeper*
+tool: grep · mergePullRequest|signal|abort|Abort
+tool: grep · mergePullRequest|^import|function |sleep
+tool: read_slice · src/workflow/fix-issue.js
+tool: read_slice · test/gatekeeper.test.js
+tool: grep · mergePullRequest|gh.*merge
+tool: grep · guard\(|agents.guard|gateSleep
+tool: apply_patch · src/agents/gatekeeper.js
+tool: read_slice · test/gatekeeper.test.js
+tool: grep · 60_000|60 s|60s|60 seconds
+tool: apply_patch · test/gatekeeper.test.js
+tool: shell · npm test 2>&1 | tail -30
+Both fixes are in, and `npm test` passes (148 tests, 0 failures). Nothing is committed.
+
+**Merge retry (`src/agents/gatekeeper.js`)**
+- `mergePullRequest` now takes the injected `sleep`. After a failed `gh pr merge` it first runs `gh pr view <n> --repo <repo> --json state`. If the state is MERGED, it counts the PR as merged and does not call merge again.
+- Otherwise it retries only when the output looks transient: i/o timeout, connection refused or reset, TLS handshake timeout, no such host or could not resolve host, unexpected EOF, or HTTP 502/503/504. The three retries wait 15 s, 60 s and 180 s. Each retry is logged at WARN with the attempt number and the reason.
+- A real refusal, or a fourth failure, behaves as before: NEEDS_HUMAN, issue rejected, PR left open.
+- `guard` (classic) and the omega `merge` node both pass `sleep`, so both engines get the retry. Merge still only runs on gate OK.
+- If `sleep` is aborted, its rejection (`ShiftPaused` in production) propagates uncaught. The issue stays in `gate_wait` and can be resumed.
+
+**Other changes**
+- `src/workflow/fix-issue.js`: `REVIEW_TIMEOUT_MS` is now 150 s.
+- `README.md`: one sentence added to the Gatekeeper row.
+- `test/gatekeeper.test.js`: five new tests with fake gh and fake sleep. They cover:
+  - a transient failure then success;
+  - a timed-out merge whose PR is already MERGED, with a single merge call;
+  - three failed retries ending in NEEDS_HUMAN with the PR open;
+  - a real refusal, which is not retried;
+  - an aborted sleep, which leaves the issue in `gate_wait`.
+
+**Assumption:** I matched the 502/503/504 status codes as bare numbers in the error output. A refusal message that happens to contain one of those numbers would be retried.
+tirion: Waiting for the memory pass to end; ctrl+c stops waiting and closes the session
+tirion: completed in 4m 30s · 15 tool calls · 4 files · claude-sonnet-5-5 · 219,098 input and 6,053 output tokens · $0.23 · session sess_c376955aedb725e0

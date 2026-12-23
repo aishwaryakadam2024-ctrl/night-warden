@@ -1,0 +1,27 @@
+{
+  "name": "night-warden",
+  "version": "0.1.0",
+  "description": "A team of Omega AI agents that fixes SonarQube issues overnight, one small safe fix at a time.",
+  "type": "module",
+  "main": "src/index.js",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "night": "node src/index.js",
+    "report": "node src/agents/reporter.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "coverage": "c8 --reporter=lcov --reporter=text --report-dir=coverage --include=src/** node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.8.1",
+    "@future-agi/omega-sdk": "^1.8.1",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "c8": "^12.0.0"
+  }
+}

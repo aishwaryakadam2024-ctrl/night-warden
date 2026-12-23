@@ -1,0 +1,12 @@
+Two honesty fixes found after reading the first real night's Morning Report. Change only what is needed, keep every existing test green, and add tests for the new behaviour.
+
+1. src/agents/fixer.js: no suppression comments instead of fixes.
+   On the first real night, Tirion "fixed" 7 issues by adding `// NOSONAR` to the flagged line. The gate passed, but the issue was hidden, not fixed.
+   - In buildInstructions(issue), add rules: never add `NOSONAR`, `eslint-disable`, `noinspection`, `@ts-ignore`, `@ts-expect-error`, or any other comment or annotation that silences a rule; fix the code itself; if the issue cannot be fixed without changing behaviour, change nothing and say so.
+   - Add a deterministic guard that does not rely on the prompt: after Tirion finishes and before tests/commit, look at the added lines of the working-tree diff (git diff against HEAD). If any added line matches /NOSONAR|eslint-disable|noinspection|@ts-ignore|@ts-expect-error/i, discard the change (git checkout -- . and remove untracked files Tirion made), mark the issue "skipped" in the progress store with the reason "suppression comment instead of a fix", log it at WARN, and move on to the next issue. Never commit or open a PR for such a change.
+   - Keep the guard a small exported pure function (for example findSuppressions(diffText) returning the offending added lines) so it is easy to unit-test, plus a test of the fixer path that uses a fake Tirion adding NOSONAR.
+
+2. src/agents/reporter.js: count only what happened in this shift.
+   The first real report said "27 merged" although this shift merged 25: two PRs from an earlier rehearsal were still in state/progress.json and were counted. In summarize(), the merged list and numbers.merged must contain only issues whose "merged" event is inside this shift (event time >= shift start, the same inShift events already used). Do the same for rejected. Issues merged before this shift are not listed in the Merged PRs table; instead add one plain line under Numbers, for example "Already merged before this shift: N". issuesSeen and skipped stay as they are. Add a test with a fixture where two issues were merged before the shift start and three inside it: the report must say 3 merged and "Already merged before this shift: 2".
+
+Run npm test at the end and make sure coverage on the changed files stays high. Update README.md "How it stays honest" (or the nearest equivalent section) with one short paragraph: suppression comments are rejected and the Morning Report counts only the shift's own work. Do not commit.

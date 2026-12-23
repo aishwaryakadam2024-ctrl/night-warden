@@ -1,0 +1,22 @@
+Goal: make Omega the engine of the night shift, not just a model call.
+
+Today Omega is used only through `runAgent` (Scout's safety note, Reporter's headline). Fixer and Gatekeeper are plain functions, and crash-resume relies on our own state/progress.json. Judges look for "agents with clear roles that hand work to each other, progress saved properly with no finished work repeated after a restart". Rebuild the per-issue pipeline as a durable Omega workflow.
+
+Read the real API first (do not guess): node_modules/@future-agi/omega-core/README.md and the declarations in node_modules/@future-agi/omega-core/dist/, especially workflow.d.ts (AgentWorkflow, AgentWorkflowNode kinds "agent" | "tool" | "decision" | "wait" | "workflow" | "map", edges, state channels, AgentWorkflowRunner), workflow-runs.d.ts (FileWorkflowRunStore), workflow-thread-checkpointer.d.ts (createWorkflowCheckpointer, durability "sync", threadId), agent-flow.d.ts and the createOmega / app.runWorkflow / app.resumeWorkflow declarations. Also @future-agi/omega-sdk (runAgent, tool, agent). Use only what is exported there; install nothing else and nothing from the @omega scope.
+
+1. New module src/workflow/fix-issue.js: an Omega AgentWorkflow "fix-issue" that takes one queued issue through these nodes, each a clear role:
+   - fixer (tool node): create the branch, call Tirion headless exactly as src/agents/fixer.js does today (reuse its functions), apply the suppression guard, run the target repo's tests. Output: { status: "ready" | "rejected" | "skipped", reason, summary, branch }.
+   - decide-tests (decision node): ready -> gatekeeper-open, anything else -> record.
+   - gatekeeper-open (tool node): commit, push, open the PR (reuse src/agents/gatekeeper.js functions).
+   - gate-wait (wait or tool node with polling, reuse the existing poll interval and attempt limit): poll the SonarQube PR quality gate until OK, ERROR or give-up.
+   - reviewer (agent node, an Omega agent with the configured backend, OMEGA_BACKEND=claude-code by default): reads the issue, Tirion's summary, the diff stat and the gate result, and writes a 2-3 sentence review that is posted as a PR comment. It never overrides the gate: merge happens only when the gate is OK. If the model call fails or times out (60 s), post a rule-based review and carry on.
+   - merge-or-reject (tool node): merge on gate OK, otherwise close the PR and record the reason.
+   - record (tool node): update state/progress.json (keep it, the Reporter and Scout read it) and log the outcome.
+2. Durable checkpoints: run each issue with a checkpointer built from createWorkflowCheckpointer({ store: new FileWorkflowRunStore("state/omega-runs.json"), durability: "sync" }) and threadId = the issue key. On start, src/index.js must resume any unfinished fix-issue thread from its last Omega checkpoint (log "RESUMING after crash: <key> (omega checkpoint <node>)") before taking new issues. A node that already finished must never run again after a restart (no second Tirion run, no second PR).
+3. Keep the outer night loop in src/index.js (run hours, heartbeat every 10 minutes, Scout rescans, max fixes, Morning Report at the end). Add NIGHT_ENGINE=omega|classic to config, default omega; classic keeps today's code path as a fallback.
+4. Also do everything in prompts/09-unique-branches.md (unique, stable branch names; a resumed issue keeps its saved branch).
+5. Fix: a SIGINT/SIGTERM that arrives while Tirion or the tests are running must leave the issue at its current step so it resumes, never mark it rejected.
+6. Tests (node --test, existing style, fake Tirion / fake gh / fake SonarQube / fake model provider): the workflow's happy path merges; failing tests reject without a PR; gate ERROR closes the PR; reviewer fallback when the model fails; and a crash test: stop the run after gatekeeper-open has checkpointed, start again, and prove the PR is not opened twice and Tirion is not called twice. Keep all existing tests green. New code must be well covered (the SonarQube "Sonar way" gate needs at least 80% coverage on new code) with no duplicated blocks.
+7. README: update "What the agents do", the mermaid architecture (Omega workflow nodes and the checkpoint store), the pull-the-plug section (Omega checkpoint resume) and "How it stays honest". Keep the "Tools used" section accurate.
+
+Run npm test and npm run coverage at the end and report coverage for the new files. Do not commit.
